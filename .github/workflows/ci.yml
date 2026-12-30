@@ -36,10 +36,10 @@ jobs:
         run: FREENET_ARCHIVE=$(nix build --no-link --print-out-paths .#freenet) tests/live.sh
       - name: In a Logos daemon
         run: |
-          build() { nix build --no-link --print-out-paths "$1"; }
-          LOGOSCTL=$(build github:logos-co/logos-logoscore-cli/0.4.0#ctl)/bin/logosctl
-          MODULE=$(echo "$(build .#lgx)"/*.lgx)
-          CALLER=$(echo "$(build .#test-caller-lgx)"/*.lgx)
-          export LOGOSCTL MODULE CALLER
-          tests/in-logos.sh
+          rig=.claude/skills/verify-freenet-module/rig
+          $rig build
+          $rig start
+          $rig doctor
+          for feature in no-network start-and-stop store-and-fetch endings; do $rig follow $feature; done
+          $rig stop
       - run: nix build --no-link .#lgx-portable

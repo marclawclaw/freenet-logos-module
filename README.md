@@ -37,7 +37,8 @@ the node answers but reaches nobody.
 - `nix build .#lgx` for a Basecamp built with Nix, `nix build .#lgx-portable` for a released one.
 - `cargo test` in `rust-lib/core`: with scripts in Freenet's place.
 - `tests/live.sh`: real nodes.
-- `tests/in-logos.sh`: the package in a Logos daemon.
+- `.claude/skills/verify-freenet-module/rig`: the package in a Logos daemon, with data going to another node and back, and
+  crashes. [SKILL.md](.claude/skills/verify-freenet-module/SKILL.md) says how, for people and agents.
 
 The last two give themselves a network without a way out, so they never touch the real Freenet. They need Linux.
 
