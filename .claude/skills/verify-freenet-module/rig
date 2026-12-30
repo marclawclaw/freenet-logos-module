@@ -25,7 +25,7 @@
   rig snap NAME                 keep the status, the processes and the open ports as NAME.txt
 
 RUN=name keeps runs apart. Linux only. Needs nix with flakes, openssl and util-linux."""
-import hashlib, html, json, os, platform, re, shlex, shutil, signal, socket, subprocess, sys, tarfile, time, urllib.request
+import hashlib, html, ipaddress, json, os, platform, re, shlex, shutil, signal, subprocess, sys, tarfile, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -145,10 +145,16 @@ def get(address, path="/"):
 
 
 def listening():
-    """The run's open TCP ports, IPv4: (address, port)."""
-    rows = [line.split() for line in Path(f"/proc/{state()['holder']}/net/tcp").read_text().splitlines()[1:]]
-    ports = [row[1].split(":") for row in rows if row[3] == "0A"]
-    return sorted((socket.inet_ntoa(bytes.fromhex(ip)[::-1]), int(port, 16)) for ip, port in ports)
+    """The run's open TCP ports: (address, port)."""
+    found = []
+    for table in ("tcp", "tcp6"):
+        file = Path(f"/proc/{state()['holder']}/net/{table}")
+        rows = [line.split() for line in file.read_text().splitlines()[1:]] if file.exists() else []
+        for ip, port in (row[1].split(":") for row in rows if row[3] == "0A"):
+            # The kernel writes each four bytes as one number.
+            raw = b"".join(bytes.fromhex(ip[i:i + 8])[::-1] for i in range(0, len(ip), 8))
+            found.append((str(ipaddress.ip_address(raw)), int(port, 16)))
+    return sorted(found)
 
 
 def until(seconds, look, why):
@@ -454,9 +460,8 @@ def version():
 def local():
     port = int(api("module").split(":")[1])
     at = [ip for ip, p in listening() if p == port]
-    six = Path(f"/proc/{state()['holder']}/net/tcp6")
-    check(at == ["127.0.0.1"] and not (six.exists() and f":{port:04X} " in six.read_text()), f"port {port} is open at {at}, or on IPv6")
-    print(f"port {port} is open at 127.0.0.1 only")
+    check(at and all(ipaddress.ip_address(ip).is_loopback for ip in at), f"port {port} is open at {at}")
+    print(f"port {port} is open at {' and '.join(at)} only")
 
 
 def snap(name):
