@@ -18,7 +18,7 @@ module freenet_node_module {
   ;  "peers": how many other nodes it is connected to, or null unless it is running. With 0 it reaches nobody.
   ;  "version": the Freenet release,
   ;  "users": the modules it runs for,
-  ;  "problem": why it last ended by itself, until it runs again, or null}
+  ;  "problem": why it last ended by itself, until it is connected to another node, or null}
   method status() -> tstr
 
   ; `status` has something new.
