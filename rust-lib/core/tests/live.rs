@@ -78,6 +78,15 @@ fn two_nodes_find_each_other() {
     node.start("test");
     until(&node, "connected again", |s| s.peers == Some(1));
     assert_eq!(public_key(b.path()), key);
+
+    // When it crashes, nobody is sent to its old address for long.
+    let old = node.status().address;
+    sleep(Duration::from_millis(500));
+    let program = format!("^{}/program/", b.path().display());
+    assert!(Command::new("pkill").args(["-9", "-f", &program]).status().unwrap().success());
+    sleep(Duration::from_millis(500));
+    assert_ne!(node.status().address, old);
+    until(&node, "connected after a crash", |s| s.peers == Some(1) && s.address != old);
 }
 
 #[test]

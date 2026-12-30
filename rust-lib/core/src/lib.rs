@@ -70,6 +70,8 @@ struct Shared {
     status: Status,
     /// Somebody asked for the node, so a wait before the next try ends.
     hurry: bool,
+    /// The program that ran last has ended.
+    ended: bool,
     closing: bool,
     closed: bool,
 }
@@ -166,9 +168,9 @@ impl Inner {
         }
     }
 
-    /// Waits while the node is wanted, at most this long. Whether it still is.
+    /// Waits while the node is wanted and runs, at most this long. Whether it is still wanted.
     fn wanted_after(&self, wait: Duration) -> bool {
-        self.wake.wait_timeout_while(self.lock(), wait, |s| s.wanted()).unwrap_or_else(PoisonError::into_inner).0.wanted()
+        self.wake.wait_timeout_while(self.lock(), wait, |s| s.wanted() && !s.ended).unwrap_or_else(PoisonError::into_inner).0.wanted()
     }
 
     fn keep(&self) {
@@ -227,33 +229,46 @@ impl Inner {
         if !self.wanted_after(Duration::ZERO) {
             return Ok(None);
         }
+        self.lock().ended = false;
         let mut child = self.spawn(&program, port, &output)?;
-        let mut running = false;
-        loop {
-            if let Some(status) = child.try_wait()? {
-                return Ok(Some(why(status, &fs::read(&output).unwrap_or_default())));
-            }
-            let peers = probe::peers(&address);
-            running |= peers.is_some();
-            self.update(|s| {
-                s.state = if peers.is_some() { State::Running } else { State::Starting };
-                s.address = peers.map(|_| address.clone());
-                s.peers = peers;
-                if peers.is_some() {
-                    s.problem = None;
-                }
+        let input = child.stdin.take();
+        thread::scope(move |scope| {
+            let end = scope.spawn(move || {
+                let status = child.wait();
+                self.lock().ended = true;
+                self.wake.notify_all();
+                status
             });
-            if !self.wanted_after(if running { CALM } else { SOON }) {
-                break;
+            let ended = || end.join().unwrap_or_else(|_| Err(io::Error::other("lost sight of it")));
+            let mut running = false;
+            loop {
+                if self.lock().ended {
+                    return Ok(Some(why(ended()?, &fs::read(&output).unwrap_or_default())));
+                }
+                let peers = probe::peers(&address);
+                running |= peers.is_some();
+                self.update(|s| {
+                    s.state = if peers.is_some() { State::Running } else { State::Starting };
+                    s.address = peers.map(|_| address.clone());
+                    s.peers = peers;
+                    // Without a network it can answer for a minute, reach nobody, and end again.
+                    if peers > Some(0) {
+                        s.problem = None;
+                    }
+                });
+                if !self.wanted_after(if running { CALM } else { SOON }) {
+                    break;
+                }
             }
-        }
-        self.update(|s| {
-            s.state = State::Stopping;
-            (s.address, s.peers) = (None, None);
-        });
-        // This closes the program's standard input, which `run.sh` waits for.
-        child.wait()?;
-        Ok(None)
+            self.update(|s| {
+                s.state = State::Stopping;
+                (s.address, s.peers) = (None, None);
+            });
+            // `run.sh` waits for this.
+            drop(input);
+            ended()?;
+            Ok(None)
+        })
     }
 
     fn spawn(&self, program: &Path, port: u16, output: &Path) -> io::Result<Child> {
