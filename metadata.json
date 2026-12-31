@@ -1,6 +1,6 @@
 {
   "name": "freenet_node_module",
-  "display_name": "Freenet Node",
+  "display_name": "φ Freenet Node",
   "version": "0.1.0",
   "type": "core",
   "interface": "cdylib",
